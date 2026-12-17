@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ACE Trockner</title>
+<style>
+  :root {
+    --bg: #1e1e1e; --card: #2a2a2a; --fg: #e8e8e8; --muted: #9a9a9a;
+    --accent: #2196f3; --ok: #4caf50; --warn: #ff9800; --bad: #f44336; --line: #3a3a3a;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--fg);
+    font: 14px/1.35 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  body { padding: 10px; }
+  .units { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
+  .unit { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
+  .head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+  .name { font-weight: 600; }
+  .badge { font-size: 12px; padding: 2px 8px; border-radius: 10px; background: var(--line); color: var(--muted); }
+  .badge.on { background: var(--warn); color: #000; }
+  .badge.err { background: var(--bad); color: #fff; }
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .stat .v { font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .stat .l { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+  .hum-ok { color: var(--ok); } .hum-mid { color: var(--warn); } .hum-bad { color: var(--bad); }
+  .gates { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 10px; }
+  .gate { border: 1px solid var(--line); border-radius: 6px; padding: 4px 6px; font-size: 11px; min-width: 0; }
+  .gate .sw { height: 6px; border-radius: 3px; margin-bottom: 3px; border: 1px solid #0004; }
+  .gate .mat { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .gate.empty { opacity: .45; }
+  .gate.active { border-color: var(--accent); }
+  .ctl { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 10px;
+    padding-top: 10px; border-top: 1px solid var(--line); font-size: 12px; }
+  .ctl label { display: flex; align-items: center; gap: 4px; color: var(--muted); }
+  select, input { background: var(--bg); color: var(--fg); border: 1px solid var(--line);
+    border-radius: 4px; padding: 4px 6px; font: inherit; }
+  input[type=number] { width: 56px; }
+  button { font: inherit; font-weight: 600; border: 0; border-radius: 4px; padding: 5px 12px; cursor: pointer; }
+  button:disabled { opacity: .5; cursor: default; }
+  .start { background: var(--accent); color: #fff; }
+  .stop { background: var(--bad); color: #fff; }
+  .msg { font-size: 11px; color: var(--muted); width: 100%; min-height: 1em; }
+  .msg.err { color: var(--bad); }
+  .foot { margin-top: 8px; font-size: 11px; color: var(--muted); }
+  .foot.err { color: var(--bad); }
+  /* Eingebettet als Fluidd-Karte (?embed=1) */
+  html.embed, html.embed body { background: transparent; overflow: hidden; }
+  html.embed body { padding: 0 16px 12px; }
+  html.embed .unit { background: transparent; border: 0; padding: 4px 0; }
+  html.embed .units { gap: 16px; }
+  html.embed .foot { margin-top: 2px; }
+</style>
+</head>
+<body>
+<div id="units" class="units"></div>
+<div id="foot" class="foot">Lade …</div>
+<script>
+// Moonraker-Adresse: gleiche Herkunft (Mainsail/Fluidd-Proxy) oder ?host=IP:7125
+const params = new URLSearchParams(location.search);
+const base = params.get('host')
+  ? 'http://' + params.get('host')
+  : '';
+// In der Karte: Anfragen ueber ace-panel.js, das bei Bedarf die Fluidd-Anmeldung mitschickt
+const apiFetch = (url, opt) => {
+  let f = null;
+  if (!base && parent !== window) { try { f = parent.aceFetch; } catch (e) {} }
+  return (f || fetch)(url, opt);
+};
+const interval = Math.max(2, Number(params.get('interval')) || 5) * 1000;
+
+// ACE Pro trocknet maximal 55 °C
+const MAX_TEMP = 55;
+const PRESETS = {
+  PLA:  { temp: 45, hours: 4 },
+  PETG: { temp: 55, hours: 6 },
+  TPU:  { temp: 50, hours: 6 },
+  ABS:  { temp: 55, hours: 6 },
+};
+
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const humClass = h => h <= 30 ? 'hum-ok' : h <= 45 ? 'hum-mid' : 'hum-bad';
+const fmtMin = m => { m = Math.max(0, Math.round(m)); return Math.floor(m / 60) + ':' + String(m % 60).padStart(2, '0') + ' h'; };
+const rgb = c => '#' + String(c || '00000000').slice(0, 6);
+const $ = (el, sel) => el.querySelector(sel);
+
+const cards = {};   // unit index -> card element (Bedienelemente bleiben beim Aktualisieren erhalten)
+
+function buildCard(i) {
+  const el = document.createElement('div');
+  el.className = 'unit';
+  const opts = Object.keys(PRESETS).map(k => `<option value="${k}">${k}</option>`).join('');
+  el.innerHTML = `
+    <div class="head"><span class="name"></span><span class="badge"></span></div>
+    <div class="stats">
+      <div class="stat"><div class="v hum"></div><div class="l">Luftfeuchte</div></div>
+      <div class="stat"><div class="v temp"></div><div class="l tl">Temperatur</div></div>
+      <div class="stat"><div class="v rem"></div><div class="l">Restzeit</div></div>
+    </div>
+    <div class="gates"></div>
+    <div class="ctl">
+      <select class="preset">${opts}</select>
+      <label><input type="number" class="t" min="35" max="${MAX_TEMP}" step="1"> °C</label>
+      <label><input type="number" class="h" min="0.5" max="24" step="0.5"> h</label>
+      <button class="start">Start</button>
+      <button class="stop">Stopp</button>
+      <div class="msg"></div>
+    </div>`;
+  const preset = $(el, '.preset'), t = $(el, '.t'), h = $(el, '.h');
+  const applyPreset = () => { const p = PRESETS[preset.value]; t.value = p.temp; h.value = p.hours; };
+  preset.addEventListener('change', applyPreset);
+  preset.value = 'PETG'; applyPreset();
+  $(el, '.start').addEventListener('click', () => startDrying(i, el));
+  $(el, '.stop').addEventListener('click', () => stopDrying(i, el));
+  return el;
+}
+
+function setMsg(el, text, isErr) {
+  const m = $(el, '.msg'); m.textContent = text; m.classList.toggle('err', !!isErr);
+}
+
+async function post(path, body) {
+  const r = await apiFetch(base + path, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j?.error?.message || ('HTTP ' + r.status));
+  return j;
+}
+
+async function startDrying(i, el) {
+  const temp = Math.round(Number($(el, '.t').value));
+  const minutes = Math.round(Number($(el, '.h').value) * 60);
+  if (!(temp >= 35 && temp <= MAX_TEMP)) return setMsg(el, `Temperatur muss zwischen 35 und ${MAX_TEMP} °C liegen.`, true);
+  if (!(minutes >= 30 && minutes <= 1440)) return setMsg(el, 'Dauer muss zwischen 0,5 und 24 h liegen.', true);
+  el.querySelectorAll('button').forEach(b => b.disabled = true);
+  setMsg(el, 'Starte …');
+  try {
+    await post('/server/filament_hub/start_drying', { id: i, temp, duration: minutes, fan_speed: 0 });
+    setMsg(el, `Trocknen gestartet: ${temp} °C für ${fmtMin(minutes)}.`);
+  } catch (e) { setMsg(el, 'Start fehlgeschlagen: ' + e.message, true); }
+  el.querySelectorAll('button').forEach(b => b.disabled = false);
+  setTimeout(update, 1500);
+}
+
+async function stopDrying(i, el) {
+  el.querySelectorAll('button').forEach(b => b.disabled = true);
+  setMsg(el, 'Stoppe …');
+  try {
+    await post('/server/filament_hub/stop_drying', { id: i });
+    setMsg(el, 'Trocknen gestoppt.');
+  } catch (e) { setMsg(el, 'Stopp fehlgeschlagen: ' + e.message, true); }
+  el.querySelectorAll('button').forEach(b => b.disabled = false);
+  setTimeout(update, 1500);
+}
+
+function render(i, u, mmu) {
+  if (!cards[i]) { cards[i] = buildCard(i); document.getElementById('units').appendChild(cards[i]); }
+  const el = cards[i];
+  const status = u.dryer_status || 'stop';
+  const drying = status === 'drying';
+  const err = status !== 'stop' && !drying;
+  const hum = Number(u.dryer_humidity);
+
+  $(el, '.name').textContent = u.name || 'ACE ' + (i + 1);
+  const badge = $(el, '.badge');
+  badge.textContent = drying ? 'Trocknet' : err ? 'Fehler: ' + status : 'Trockner aus';
+  badge.className = 'badge' + (drying ? ' on' : err ? ' err' : '');
+
+  const hv = $(el, '.hum'); hv.innerHTML = `${hum}<small>%</small>`; hv.className = 'v hum ' + humClass(hum);
+  $(el, '.temp').innerHTML = `${u.dryer_temp}<small>°C</small>`;
+  $(el, '.tl').textContent = drying ? 'Ziel ' + u.dryer_target_temp + ' °C' : 'Temperatur';
+  $(el, '.rem').textContent = drying ? fmtMin(u.dryer_remaining) : '–';
+  $(el, '.start').style.display = drying ? 'none' : '';
+  $(el, '.stop').style.display = drying ? '' : 'none';
+
+  let gates = '';
+  for (let g = u.first_gate; g < u.first_gate + u.num_gates; g++) {
+    const empty = !(mmu.gate_status && mmu.gate_status[g] > 0);
+    const active = mmu.gate === g;
+    gates += `<div class="gate${empty ? ' empty' : ''}${active ? ' active' : ''}" title="${esc(mmu.gate_filament_name?.[g])}">
+      <div class="sw" style="background:${empty ? 'transparent' : rgb(mmu.gate_color?.[g])}"></div>
+      <div class="mat">${empty ? 'leer' : esc(mmu.gate_material?.[g] || '?')}</div>
+      <div>T${g}</div></div>`;
+  }
+  $(el, '.gates').innerHTML = gates;
+}
+
+async function update() {
+  const foot = document.getElementById('foot');
+  try {
+    const r = await apiFetch(base + '/printer/objects/query?mmu_machine&mmu', { cache: 'no-store' });
+    if (r.status === 401) throw new Error('nicht angemeldet. Bitte in Fluidd anmelden.');
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const st = (await r.json()).result.status;
+    const mm = st.mmu_machine || {}, mmu = st.mmu || {};
+    let found = 0;
+    for (let i = 0; i < (mm.num_units || 0); i++) {
+      const u = mm['unit_' + i];
+      if (!u || !u.num_gates) continue;
+      render(i, u, mmu); found++;
+    }
+    if (!found) document.getElementById('units').innerHTML = '<div class="unit">Kein ACE gefunden.</div>';
+    foot.textContent = 'Aktualisiert ' + new Date().toLocaleTimeString('de-DE');
+    foot.classList.remove('err');
+  } catch (e) {
+    foot.textContent = 'Keine Verbindung zu Moonraker: ' + e.message;
+    foot.classList.add('err');
+  }
+}
+update();
+setInterval(update, interval);
+
+// Eingebettet: Hoehe an die Fluidd-Karte melden
+if (parent !== window) {
+  document.documentElement.classList.add('embed');
+  const report = () => parent.postMessage({ aceDryerHeight: document.body.scrollHeight }, self.origin);
+  new ResizeObserver(report).observe(document.body);
+  report();
+}
+</script>
+</body>
+</html>

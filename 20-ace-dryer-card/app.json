@@ -1,0 +1,6 @@
+{
+    "$version": "1",
+    "name": "ACE Trockner-Karte",
+    "description": "Zeigt Luftfeuchte und Temperatur des ACE und steuert das Trocknen als Karte in Fluidd und Mainsail",
+    "version": "2.5"
+}
