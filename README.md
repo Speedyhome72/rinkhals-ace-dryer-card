@@ -4,6 +4,10 @@ A dashboard card for Anycubic printers running [Rinkhals](https://github.com/rin
 
 > **Deutsch:** Eine Karte für Fluidd und Mainsail, die Feuchte, Temperatur, Restzeit und die vier Fächer des ACE anzeigt und das Trocknen startet und stoppt. Die Beschriftungen der Karte sind auf Deutsch.
 
+![The card in Fluidd while drying](images/fluidd-drying.png)
+
+*The card in Fluidd while drying (example values)*
+
 This is a community add-on. It is not part of Rinkhals and not affiliated with Anycubic. The labels on the card are currently in German.
 
 ## What it does
@@ -16,6 +20,20 @@ This is a community add-on. It is not part of Rinkhals and not affiliated with A
 - Works behind an HTTPS reverse proxy
 
 Rinkhals has its own dryer control since [#275](https://github.com/rinkhals-community/Rinkhals/pull/275): each ACE appears as a heater (`mmu0`, ...). The card works alongside it and adds humidity, remaining time, presets with a duration, and the gates in one place.
+
+## Screenshots
+
+**Fluidd, dryer off**
+
+![The card in Fluidd with the dryer off](images/fluidd.png)
+
+**Mainsail**
+
+![The card in Mainsail](images/mainsail.png)
+
+**Menu for moving the card**
+
+![Menu with buttons to move the card up or down and a list of positions](images/position-menu.png)
 
 ## Tested on
 
