@@ -1,5 +1,8 @@
 # Changelog
 
+## 2.6
+- Fixed: a slot with unknown status (for example the slot currently printing) was shown as empty. Now only slots the ACE reports as empty are shown as empty.
+
 ## 2.5
 - Fixed: over HTTPS, the service worker of the web interface returned its own start page instead of the card content.
 

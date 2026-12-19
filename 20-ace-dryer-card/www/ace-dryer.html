@@ -176,7 +176,9 @@ function render(i, u, mmu) {
 
   let gates = '';
   for (let g = u.first_gate; g < u.first_gate + u.num_gates; g++) {
-    const empty = !(mmu.gate_status && mmu.gate_status[g] > 0);
+    // gate_status: 0 = leer, 1/2 = Filament da, -1 = unbekannt (z. B. Slot, aus dem gerade gedruckt wird)
+    const st = mmu.gate_status?.[g];
+    const empty = st === 0 || st == null;
     const active = mmu.gate === g;
     gates += `<div class="gate${empty ? ' empty' : ''}${active ? ' active' : ''}" title="${esc(mmu.gate_filament_name?.[g])}">
       <div class="sw" style="background:${empty ? 'transparent' : rgb(mmu.gate_color?.[g])}"></div>
