@@ -58,11 +58,12 @@ You need Rinkhals on the printer. Do not install while a print is running.
 
 ### By USB stick (Kobra S1 / S1 Max)
 
-**Not tested on a real printer yet.**
+Tested on a Kobra S1 Max with v2.6.
 
 1. Download the ZIP from the [releases page](../../releases) and unzip it.
 2. Copy `update.swu` into a folder named `aGVscF9zb3Nf` on a FAT32 USB stick.
 3. Plug the stick into the printer. One short beep means the installation started, one long beep means it is done, three short beeps mean an error.
+4. Remove the stick and reload Fluidd or Mainsail with Ctrl+F5.
 
 ## Turn off or remove
 
